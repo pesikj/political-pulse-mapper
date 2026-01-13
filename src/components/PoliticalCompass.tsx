@@ -105,16 +105,16 @@ export function PoliticalCompass({
         {/* Quadrant Labels */}
         <div className="absolute inset-0 pointer-events-none z-10">
           <div className="absolute top-4 left-4 text-xs font-medium text-compass-axis">
-            Authoritarian Left
-          </div>
-          <div className="absolute top-4 right-4 text-xs font-medium text-compass-axis">
-            Authoritarian Right
-          </div>
-          <div className="absolute bottom-4 left-4 text-xs font-medium text-compass-axis">
             Libertarian Left
           </div>
-          <div className="absolute bottom-4 right-4 text-xs font-medium text-compass-axis">
+          <div className="absolute top-4 right-4 text-xs font-medium text-compass-axis">
             Libertarian Right
+          </div>
+          <div className="absolute bottom-4 left-4 text-xs font-medium text-compass-axis">
+            Authoritarian Left
+          </div>
+          <div className="absolute bottom-4 right-4 text-xs font-medium text-compass-axis">
+            Authoritarian Right
           </div>
         </div>
 

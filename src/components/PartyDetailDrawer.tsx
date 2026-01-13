@@ -12,9 +12,10 @@ interface PartyDetailDrawerProps {
   party: PoliticalParty | null;
   isOpen: boolean;
   onClose: () => void;
+  model: string | null;
 }
 
-export function PartyDetailDrawer({ party, isOpen, onClose }: PartyDetailDrawerProps) {
+export function PartyDetailDrawer({ party, isOpen, onClose, model }: PartyDetailDrawerProps) {
   const [showEvaluator, setShowEvaluator] = useState(false);
   
   if (!party) return null;
@@ -187,6 +188,7 @@ export function PartyDetailDrawer({ party, isOpen, onClose }: PartyDetailDrawerP
             party={party}
             isOpen={showEvaluator}
             onClose={() => setShowEvaluator(false)}
+            model={model}
           />
         </>
       )}

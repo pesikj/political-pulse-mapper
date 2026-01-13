@@ -385,19 +385,33 @@ export async function fetchPartiesFromDatabase(countryCode: string): Promise<Pol
   }
 }
 
-export async function fetchPartyPoliciesFromDatabase(partyId: string): Promise<PolicyAnalysis[]> {
+export async function fetchPartyPoliciesFromDatabase(partyId: string, model: string | null = null): Promise<PolicyAnalysis[]> {
   if (usePostgres) {
     try {
       const pool = await ensurePostgres();
-      const { rows } = await pool.query(`
-        SELECT
-          id, party_id, country, timestamp, chunk_index, policy_id,
-          policy, short_name, impact, impact_explanation,
-          category, explanation, econ_freedom, personal_freedom, weight, error
-        FROM llm_responses
-        WHERE party_id = $1 AND policy IS NOT NULL AND error IS NULL
-        ORDER BY chunk_index, policy_id
-      `, [partyId]);
+      const query = model
+        ? `
+          SELECT
+            id, party_id, country, timestamp, chunk_index, policy_id,
+            policy, short_name, impact, impact_explanation,
+            category, explanation, econ_freedom, personal_freedom, weight, error
+          FROM llm_responses
+          WHERE party_id = $1 AND policy IS NOT NULL AND error IS NULL AND model = $2
+          ORDER BY chunk_index, policy_id
+        `
+        : `
+          SELECT
+            id, party_id, country, timestamp, chunk_index, policy_id,
+            policy, short_name, impact, impact_explanation,
+            category, explanation, econ_freedom, personal_freedom, weight, error
+          FROM llm_responses
+          WHERE party_id = $1 AND policy IS NOT NULL AND error IS NULL
+          ORDER BY chunk_index, policy_id
+        `;
+      
+      const { rows } = model
+        ? await pool.query(query, [partyId, model])
+        : await pool.query(query, [partyId]);
 
       if (!rows.length) {
         return [];
@@ -449,15 +463,29 @@ export async function fetchPartyPoliciesFromDatabase(partyId: string): Promise<P
 
   try {
     const db = await ensureSqlite();
-    const result = db.exec(`
-      SELECT
-        id, party_id, country, timestamp, chunk_index, policy_id,
-        policy, short_name, impact, impact_explanation,
-        category, explanation, econ_freedom, personal_freedom, weight, error
-      FROM llm_responses
-      WHERE party_id = ? AND policy IS NOT NULL AND error IS NULL
-      ORDER BY chunk_index, policy_id
-    `, [partyId]);
+    const query = model
+      ? `
+        SELECT
+          id, party_id, country, timestamp, chunk_index, policy_id,
+          policy, short_name, impact, impact_explanation,
+          category, explanation, econ_freedom, personal_freedom, weight, error
+        FROM llm_responses
+        WHERE party_id = ? AND policy IS NOT NULL AND error IS NULL AND model = ?
+        ORDER BY chunk_index, policy_id
+      `
+      : `
+        SELECT
+          id, party_id, country, timestamp, chunk_index, policy_id,
+          policy, short_name, impact, impact_explanation,
+          category, explanation, econ_freedom, personal_freedom, weight, error
+        FROM llm_responses
+        WHERE party_id = ? AND policy IS NOT NULL AND error IS NULL
+        ORDER BY chunk_index, policy_id
+      `;
+    
+    const result = model
+      ? db.exec(query, [partyId, model])
+      : db.exec(query, [partyId]);
 
     if (result.length === 0 || result[0].values.length === 0) {
       return [];
