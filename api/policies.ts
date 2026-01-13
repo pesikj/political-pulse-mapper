@@ -16,8 +16,10 @@ export default async function handler(req: any, res: any) {
     return;
   }
 
+  const model = req.query?.model as string | undefined;
+
   try {
-    const policies = await fetchPartyPoliciesFromDatabase(partyId);
+    const policies = await fetchPartyPoliciesFromDatabase(partyId, model || null);
     res.status(200).json(policies);
   } catch (error) {
     console.error('Error in /api/policies:', error);

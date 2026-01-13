@@ -3,11 +3,12 @@ import { useQuery } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
 import { AppHeader } from '@/components/AppHeader';
 import { CountrySelector } from '@/components/CountrySelector';
+import { ModelSelector } from '@/components/ModelSelector';
 import { PoliticalCompass } from '@/components/PoliticalCompass';
 import { PartyDetailDrawer } from '@/components/PartyDetailDrawer';
 import { IdeologyLegend } from '@/components/IdeologyLegend';
 import { LoadingState, CompassSkeleton } from '@/components/LoadingState';
-import { fetchCountries, fetchParties } from '@/data/databaseService';
+import { fetchCountries, fetchParties, fetchModels } from '@/data/databaseService';
 import { Country, PoliticalParty, Ideology } from '@/types/political';
 
 // Multi-country selector implementation
@@ -15,6 +16,7 @@ import { Country, PoliticalParty, Ideology } from '@/types/political';
 const Index = () => {
   const [selectedCountries, setSelectedCountries] = useState<Country[]>([]);
   const [selectedParty, setSelectedParty] = useState<PoliticalParty | null>(null);
+  const [selectedModel, setSelectedModel] = useState<string | null>(null);
   const [visibleIdeologies, setVisibleIdeologies] = useState<Set<Ideology>>(
     new Set(['liberal', 'conservative', 'libertarian', 'authoritarian', 'centrist', 'socialist', 'green'])
   );
@@ -25,6 +27,12 @@ const Index = () => {
   const { data: countries = [], isLoading: isLoadingCountries } = useQuery({
     queryKey: ['countries'],
     queryFn: fetchCountries,
+  });
+
+  // Fetch available models
+  const { data: models = [], isLoading: isLoadingModels } = useQuery({
+    queryKey: ['models'],
+    queryFn: fetchModels,
   });
 
   // Fetch parties for selected countries
@@ -105,6 +113,14 @@ const Index = () => {
                 isLoading={isLoadingCountries}
               />
             </div>
+            <div className="w-full lg:w-auto">
+              <ModelSelector
+                models={models}
+                selectedModel={selectedModel}
+                onModelSelect={setSelectedModel}
+                isLoading={isLoadingModels}
+              />
+            </div>
           </div>
         </motion.div>
 
@@ -132,7 +148,7 @@ const Index = () => {
                   </div>
                   <div className="text-center">
                     <div className="font-medium">Personal Axis</div>
-                    <div>Authoritarian ↑ ↓ Libertarian</div>
+                    <div>Libertarian ↑ ↓ Authoritarian</div>
                   </div>
                 </div>
               </div>
@@ -187,6 +203,7 @@ const Index = () => {
           setIsDrawerOpen(false);
           setSelectedParty(null);
         }}
+        model={selectedModel}
       />
     </div>
   );

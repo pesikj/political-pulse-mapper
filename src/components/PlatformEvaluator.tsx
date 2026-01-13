@@ -12,6 +12,7 @@ interface PlatformEvaluatorProps {
   party: PoliticalParty | null;
   isOpen: boolean;
   onClose: () => void;
+  model: string | null;
 }
 
 // Helper to categorize policies based on their categories
@@ -20,13 +21,13 @@ interface CategorizedPolicy {
   policies: PolicyAnalysis[];
 }
 
-export function PlatformEvaluator({ party, isOpen, onClose }: PlatformEvaluatorProps) {
+export function PlatformEvaluator({ party, isOpen, onClose, model }: PlatformEvaluatorProps) {
   if (!party) return null;
 
   // Fetch real policy data from database
   const { data: policies = [], isLoading } = useQuery({
-    queryKey: ['partyPolicies', party.id],
-    queryFn: () => fetchPartyPolicies(party.id),
+    queryKey: ['partyPolicies', party.id, model],
+    queryFn: () => fetchPartyPolicies(party.id, model),
     enabled: isOpen && !!party.id,
   });
 

@@ -1,5 +1,5 @@
 import initSqlJs, { Database } from 'sql.js';
-import { Country, PoliticalParty, Ideology, PolicyAnalysis } from '@/types/political';
+import { Country, PoliticalParty, Ideology, PolicyAnalysis, LLMPolicyResponse } from '@/types/political';
 
 let sqliteDb: Database | null = null;
 let sqliteInitPromise: Promise<Database> | null = null;
@@ -218,23 +218,64 @@ export async function fetchParties(countryCode: string): Promise<PoliticalParty[
   return fetchPartiesFallback(countryCode);
 }
 
-export async function fetchPartyPoliciesFallback(partyId: string): Promise<PolicyAnalysis[]> {
+export async function fetchModels(): Promise<string[]> {
   try {
     const db = await ensureSqlite();
     const result = db.exec(`
-      SELECT
-        id, party_id, country, timestamp, chunk_index, policy_id,
-        policy_text, short_name, impact, impact_explanation,
-        category, explanation, econ_freedom, personal_freedom, weight, error
+      SELECT DISTINCT model
       FROM llm_responses
-      WHERE party_id = ? AND policy_text IS NOT NULL AND error IS NULL
-      ORDER BY chunk_index, policy_id
-    `, [partyId]);
+      WHERE model IS NOT NULL
+      ORDER BY model
+    `);
 
     if (result.length === 0 || result[0].values.length === 0) {
       return [];
     }
 
+    return result[0].values
+      .map((row) => row[0] as string | null)
+      .filter((model): model is string => typeof model === 'string' && model.length > 0);
+  } catch (error) {
+    console.error('Error fetching models from SQLite:', error);
+    return [];
+  }
+}
+
+export async function fetchPartyPoliciesFallback(partyId: string, model: string | null = null): Promise<PolicyAnalysis[]> {
+  try {
+    console.log(`Fetching policies from SQLite fallback for party: ${partyId}${model ? `, model: ${model}` : ''}`);
+    const db = await ensureSqlite();
+    // The database uses 'policy' column, not 'policy_text'
+    const query = model
+      ? `
+        SELECT
+          id, party_id, country, timestamp, chunk_index, policy_id,
+          policy, short_name, impact, impact_explanation,
+          category, explanation, econ_freedom, personal_freedom, weight, error
+        FROM llm_responses
+        WHERE party_id = ? AND policy IS NOT NULL AND error IS NULL AND model = ?
+        ORDER BY chunk_index, policy_id
+      `
+      : `
+        SELECT
+          id, party_id, country, timestamp, chunk_index, policy_id,
+          policy, short_name, impact, impact_explanation,
+          category, explanation, econ_freedom, personal_freedom, weight, error
+        FROM llm_responses
+        WHERE party_id = ? AND policy IS NOT NULL AND error IS NULL
+        ORDER BY chunk_index, policy_id
+      `;
+    
+    const result = model
+      ? db.exec(query, [partyId, model])
+      : db.exec(query, [partyId]);
+
+    if (result.length === 0 || result[0].values.length === 0) {
+      console.log(`No policies found in SQLite for party: ${partyId}`);
+      return [];
+    }
+
+    console.log(`Found ${result[0].values.length} policy records in SQLite for party: ${partyId}`);
     const policies: PolicyAnalysis[] = [];
 
     for (const row of result[0].values) {
@@ -248,6 +289,7 @@ export async function fetchPartyPoliciesFallback(partyId: string): Promise<Polic
       const personalFreedom = row[13] as number | null;
 
       if (!policyText || !shortName) {
+        console.warn(`Skipping policy record - missing policyText or shortName`);
         continue;
       }
 
@@ -272,21 +314,91 @@ export async function fetchPartyPoliciesFallback(partyId: string): Promise<Polic
       });
     }
 
+    console.log(`Successfully loaded ${policies.length} policies from SQLite for party: ${partyId}`);
     return policies;
   } catch (error) {
     console.error(`Error fetching policies for party ${partyId} from SQLite fallback:`, error);
+    if (error instanceof Error) {
+      console.error(`Error details: ${error.message}`);
+    }
     return [];
   }
 }
 
-export async function fetchPartyPolicies(partyId: string): Promise<PolicyAnalysis[]> {
-  const apiUrl = `/api/policies?partyId=${encodeURIComponent(partyId)}`;
-  const apiData = await fetchFromApi<PolicyAnalysis[]>(apiUrl);
-  if (apiData) {
-    return apiData;
+function transformLLMResponseToPolicyAnalysis(llmResponse: LLMPolicyResponse): PolicyAnalysis | null {
+  if (!llmResponse.policy_text || !llmResponse.short_name) {
+    return null;
   }
 
-  return fetchPartyPoliciesFallback(partyId);
+  let categories: string[] = [];
+  if (llmResponse.category) {
+    try {
+      const parsed = JSON.parse(llmResponse.category);
+      categories = Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      console.warn('Failed to parse category JSON:', llmResponse.category);
+    }
+  }
+
+  return {
+    policyText: llmResponse.policy_text,
+    shortName: llmResponse.short_name,
+    impact: (llmResponse.impact as 'high' | 'medium' | 'low') || 'medium',
+    categories,
+    explanation: llmResponse.explanation || llmResponse.impact_explanation || '',
+    econFreedom: llmResponse.econ_freedom,
+    personalFreedom: llmResponse.personal_freedom
+  };
+}
+
+// Normalize party ID - handle cases where API returns "ano2011" but DB has "ano"
+function normalizePartyId(partyId: string): string {
+  // Remove common suffixes that might be added by the API
+  const normalized = partyId
+    .replace(/2011$/, '')  // Remove "2011" suffix
+    .toLowerCase();
+  return normalized;
+}
+
+export async function fetchPartyPolicies(partyId: string, model: string | null = null): Promise<PolicyAnalysis[]> {
+  const apiUrl = `/api/policies?partyId=${encodeURIComponent(partyId)}${model ? `&model=${encodeURIComponent(model)}` : ''}`;
+  
+  // Try fetching as PolicyAnalysis[] first (if API transforms it)
+  const apiData = await fetchFromApi<PolicyAnalysis[] | LLMPolicyResponse[]>(apiUrl);
+  
+  if (apiData) {
+    // Check if it's already PolicyAnalysis[] or needs transformation
+    if (apiData.length > 0) {
+      const firstItem = apiData[0];
+      // Check if it's LLMPolicyResponse (has policy_text) or PolicyAnalysis (has policyText)
+      if ('policy_text' in firstItem) {
+        // Transform LLMPolicyResponse[] to PolicyAnalysis[]
+        const transformed = (apiData as LLMPolicyResponse[])
+          .map(transformLLMResponseToPolicyAnalysis)
+          .filter((p): p is PolicyAnalysis => p !== null);
+        
+        if (transformed.length > 0) {
+          console.log(`Fetched and transformed ${transformed.length} policies from API for party ${partyId}${model ? `, model: ${model}` : ''}`);
+          return transformed;
+        }
+      } else {
+        // Already PolicyAnalysis[]
+        console.log(`Fetched ${apiData.length} policies from API for party ${partyId}${model ? `, model: ${model}` : ''}`);
+        return apiData as PolicyAnalysis[];
+      }
+    }
+  }
+
+  if (apiData === null) {
+    console.warn(`API request failed for party ${partyId}, falling back to SQLite`);
+  } else {
+    console.warn(`API returned empty array for party ${partyId}, falling back to SQLite`);
+  }
+
+  // Try with normalized party ID for SQLite fallback
+  const normalizedId = normalizePartyId(partyId);
+  console.log(`Trying SQLite fallback with normalized party ID: ${normalizedId} (original: ${partyId})${model ? `, model: ${model}` : ''}`);
+  return fetchPartyPoliciesFallback(normalizedId, model);
 }
 
 export const COUNTRIES = fetchCountries;
